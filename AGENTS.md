@@ -66,7 +66,7 @@ python -m unittest discover -s tests -t .
   - `--refresh-lyrics` (-y): re-download from `[PyLy:<url>]` header; saves unless `--preview`.
   - `--upgrade-lyrics`: Whisper-made `.lrc` only; replace when synced found; never Whisper.
   - `--align` (no letter; runs after other lyrics actions): downloaded `.lrc` only (has `[PyLy:<url>]`). `whisper_words` (word timestamps, JSON in temp dir) -> `align.align_lrc`: weighted LCS of words, 2nd pass banded ±20 s around the 1st-pass median shift (repeated choruses), anchors kept in order + steady vs neighbours (±2.5 s), unanchored lines interpolated by old spacing, nothing past the song's length (ffprobe). <30% words heard -> NOT THIS SONG, untouched, exit 1. Moves <0.4 s -> In time. Writes `[pyly_aligned:<heard>]`, `.lrc.bak` unless `--skip-backup` (an existing `.bak` is kept, so it stays the original); text never changes.
-  - Whisper hears no words -> marker `.lrc` (`[00:00.00] (Instrumental)` + `[pyly_no_vocals:true]`), status OK, so nightly runs don't redo it.
+  - Whisper hears no words -> marker `.lrc` (`[00:00.00] (Instrumental)` + `[pyly_no_vocals:true]`), status OK, so nightly runs don't redo it. `[pyly_no_vocals:confirmed]` (set by hand) -> `--upgrade-lyrics` skips it too.
   - Titles: ` - feat. X` / `(feat. X)` stripped before searching (`strip_featuring`).
   - `--get-info`: MBID 404 -> "stale MusicBrainz id" error + `search_mb_release` best match (artist id from album.nfo/artist.nfo, else name; album; track count; never fewer tracks, prefers official) printed, never written; no match -> search link. Still FAIL.
   - `lyricradar`, `genius`, `musixmatch` need `--allow-scraping` (`--apsss`); `musixmatch` also needs `[keys] musixmatch`.

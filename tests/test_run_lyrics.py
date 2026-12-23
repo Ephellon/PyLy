@@ -145,6 +145,18 @@ class TestRunLyrics(unittest.TestCase):
 
    @patch("pyly.run_lyrics.run_pipeline")
    @patch("pyly.run_lyrics.lyrics_fetch.parse_fetch_arg")
+   def test_upgrade_lyrics_skips_confirmed_instrumental(self, mock_parse, mock_pipeline):
+      mock_parse.return_value = MagicMock(enabled=True)
+      self._make_audio("track1.mp3")
+      self._make_lrc("track1.lrc", "[pyly_no_vocals:confirmed]\n[00:00.00] (Instrumental)")
+
+      rc = run_lyrics.run_lyrics(self._base_opts(upgrade_lyrics=True))
+
+      self.assertEqual(rc, 0)
+      mock_pipeline.assert_not_called()
+
+   @patch("pyly.run_lyrics.run_pipeline")
+   @patch("pyly.run_lyrics.lyrics_fetch.parse_fetch_arg")
    @patch("pyly.run_lyrics.lyrics_fetch.read_pyly_url_from_lrc")
    def test_upgrade_lyrics_no_candidates_returns_2(self, mock_read_url, mock_parse, mock_pipeline):
       mock_parse.return_value = MagicMock(enabled=True)

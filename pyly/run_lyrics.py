@@ -39,13 +39,16 @@ def run_lyrics(opts: RunOptions) -> int:
    overwrite = opts.replace
 
    if opts.upgrade_lyrics:
-      # upgrade-lyrics: filter to audio with existing .lrc that has NO [PyLy:url] tag
+      # upgrade-lyrics: filter to audio with existing .lrc that has NO [PyLy:url] tag.
+      # A marker you confirmed by hand ([pyly_no_vocals:confirmed]) is never
+      # upgraded: the online sources' "lyrics" for it are for another song.
       filtered = []
       for audio in audio_files:
          lrc_path = audio.with_suffix(".lrc")
          if lrc_path.exists():
             url = lyrics_fetch.read_pyly_url_from_lrc(lrc_path)
-            if url is None:
+            confirmed = "[pyly_no_vocals:confirmed]" in lrc_path.read_text(encoding="utf-8", errors="replace")
+            if url is None and not confirmed:
                filtered.append(audio)
       audio_files = filtered
       if not audio_files:
