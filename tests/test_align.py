@@ -87,6 +87,22 @@ class TestAlign(unittest.TestCase):
       result = align_lrc(_lines(), words)
       self.assertEqual(result.lines[2].ms, 19500)
 
+   def test_unheard_outro_keeps_its_times(self):
+      # Whisper misses the last two (quiet) lines; they must not pile up on
+      # the last word it did hear.
+      words = [w for w in _sung(shift_ms=1000) if w[1] < 26]
+      result = align_lrc(_lines(), words)
+      self.assertEqual([l.ms for l in result.lines[-2:]], [27000, 31000])
+
+   def test_nothing_starts_after_the_song_ends(self):
+      result = align_lrc(_lines(), _sung(shift_ms=3000), end_ms=30000)
+      self.assertEqual(result.lines[-1].ms, 30000)
+
+   def test_some_untimed_lines_do_not_break_it(self):
+      lines = _lines()[:3] + [LrcLine(None, "No escape from reality")] + _lines()[4:]
+      result = align_lrc(lines, _sung(shift_ms=2000))
+      self.assertEqual(result.lines[0].ms, 12000)
+
 
 class TestRunAlign(unittest.TestCase):
    def setUp(self):
@@ -104,6 +120,7 @@ class TestRunAlign(unittest.TestCase):
       from pyly.run_lyrics import run_align
       out = io.StringIO()
       with patch("pyly.whisper_offline.whisper_words", return_value=_sung(shift_ms=2500)), \
+           patch("pyly.lyrics_fetch.get_audio_duration_s", return_value=None), \
            redirect_stdout(out):
          code = run_align(RunOptions(paths=[self.album], align=True, **kw))
       return code, out.getvalue()
@@ -116,6 +133,13 @@ class TestRunAlign(unittest.TestCase):
       self.assertEqual(lines[0].ms, 12500)
       self.assertIn("[PyLy:https://lrclib.net/api/get/1]", headers)
       self.assertTrue(any(h.startswith("[pyly_aligned:") for h in headers))
+      self.assertIn("[00:10.00]", self.lrc.with_name(self.lrc.name + ".bak").read_text(encoding="utf-8"))
+
+   def test_second_run_keeps_the_original_backup(self):
+      self.run_align()
+      text = self.lrc.read_text(encoding="utf-8")
+      self.lrc.write_text(text.replace("[00:12.50]", "[00:13.50]"), encoding="utf-8")
+      self.run_align()
       self.assertIn("[00:10.00]", self.lrc.with_name(self.lrc.name + ".bak").read_text(encoding="utf-8"))
 
    def test_preview_writes_nothing(self):

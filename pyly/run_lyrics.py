@@ -161,6 +161,7 @@ def run_align(opts: RunOptions) -> int:
    Exit code: 0 fine, 1 when any file failed or didn't match its song, 2 no input.
    """
    from .align import align_lrc, format_lrc, parse_lrc
+   from .lyrics_fetch import get_audio_duration_s
    from .whisper_offline import whisper_words
 
    audio_files = collect_audio_files([str(p) for p in opts.paths], opts.include_subfolders)
@@ -194,7 +195,8 @@ def run_align(opts: RunOptions) -> int:
       try:
          headers, lines = parse_lrc(lrc.read_text(encoding="utf-8", errors="replace"))
          words = whisper_words(audio, model=opts.model, language=opts.language, device=opts.device)
-         result = align_lrc(lines, words)
+         length_s = get_audio_duration_s(audio)
+         result = align_lrc(lines, words, int(length_s * 1000) if length_s else None)
          dt = time.time() - t0
          eta.add(dt)
          heard = f"{result.heard:.0%} of words heard"
@@ -208,8 +210,11 @@ def run_align(opts: RunOptions) -> int:
             continue
          shift = f"{result.moved_median_ms / 1000:+.1f}s typical, {result.moved_max_ms / 1000:.1f}s max"
          if not opts.preview:
-            if not opts.skip_backup:
-               lrc.with_name(lrc.name + ".bak").write_bytes(lrc.read_bytes())
+            # Keep the first backup: a second --align must not replace the
+            # downloaded original with an already re-timed copy.
+            bak = lrc.with_name(lrc.name + ".bak")
+            if not opts.skip_backup and not bak.exists():
+               bak.write_bytes(lrc.read_bytes())
             tagged = [h for h in headers if not h.startswith("[pyly_aligned:")]
             tagged.append(f"[pyly_aligned:{result.heard:.2f}]")
             lrc.write_text(format_lrc(tagged, result.lines), encoding="utf-8", newline="\n")

@@ -201,10 +201,12 @@ def match_words(ref: list[str], heard: list[str],
 # Re-timing
 # ---------------------------------------------------------------------------
 
-def align_lrc(lines: list[LrcLine], words: list[tuple[str, float]]) -> AlignResult:
+def align_lrc(lines: list[LrcLine], words: list[tuple[str, float]],
+              end_ms: int | None = None) -> AlignResult:
    """
    Re-time lines to Whisper's words [(word, start seconds), ...]. Text and
-   line order never change; only the times do.
+   line order never change; only the times do. end_ms is the song's length:
+   no line may start after it (None = no limit).
    """
    ref: list[str] = []
    ref_line: list[int] = []
@@ -228,7 +230,8 @@ def align_lrc(lines: list[LrcLine], words: list[tuple[str, float]]) -> AlignResu
    ref_old = [lines[li].ms for li in ref_line]
    offsets = sorted(heard_ms[h] - ref_old[r] for r, h in enumerate(pairs)
                     if h is not None and ref_old[r] is not None)
-   if offsets and len(offsets) == sum(p is not None for p in pairs):
+   # Only when every line has a time: an untimed line has no expected spot.
+   if offsets and all(t is not None for t in ref_old):
       shift = offsets[len(offsets) // 2]
       window = [(bisect.bisect_left(heard_ms, t + shift - BAND_MS),
                  bisect.bisect_right(heard_ms, t + shift + BAND_MS)) for t in ref_old]
@@ -256,9 +259,10 @@ def align_lrc(lines: list[LrcLine], words: list[tuple[str, float]]) -> AlignResu
    anchors = _keep_steady(_keep_in_order(anchors), lines)
 
    new_ms = _fill(lines, anchors)
-   # Nothing may start after the last word Whisper heard (the song's end).
-   if heard_ms:
-      new_ms = [min(t, heard_ms[-1]) for t in new_ms]
+   # Nothing may start after the song ends. (Not the last word Whisper
+   # heard: it often misses a quiet or chanted outro that is still sung.)
+   if end_ms is not None:
+      new_ms = [min(t, end_ms) for t in new_ms]
    shifts = [new - (line.ms if line.ms is not None else new) for line, new in zip(lines, new_ms)]
    ordered = sorted(shifts)
    median = ordered[len(ordered) // 2] if ordered else 0

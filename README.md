@@ -492,7 +492,7 @@ You will see one line per song, e.g. `Aligned  11 Bohemian Rhapsody.mp3  (+2.4s 
 - A song is left alone and reported as `NOT THIS SONG?` when Whisper hears fewer than 30% of the `.lrc`'s words. Those lyrics are probably for another song or version; fetch them again instead.
 - Songs already within about 0.4 s are reported `In time` and not rewritten.
 - Whisper-made `.lrc` files are skipped, because Whisper timed them already. Try `--upgrade-lyrics` for those.
-- The old file is kept as `<name>.lrc.bak` unless `--skip-backup`. `--preview` only reports.
+- The old file is kept as `<name>.lrc.bak` unless `--skip-backup`. An existing `.lrc.bak` is never replaced, so running `--align` again still leaves the downloaded original there. `--preview` only reports.
 - Whisper does the listening, so `--align` takes about as long as making lyrics with Whisper. `--model small` is faster and is usually good enough for timing.
 
 ---
