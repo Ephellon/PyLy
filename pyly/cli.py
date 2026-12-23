@@ -150,10 +150,11 @@ def _wire_options(opts: RunOptions) -> None:
    else:  # auto
       set_color_enabled(None)
 
-   # Whisper Python
+   # Whisper Python and how much of the computer it may use
+   from .whisper_offline import set_whisper_limits, set_whisper_python
    if opts.whisper_python:
-      from .whisper_offline import set_whisper_python
       set_whisper_python(opts.whisper_python)
+   set_whisper_limits(opts.limit_cpu, opts.limit_gpu)
 
    # Musixmatch token
    token = get_key("musixmatch")
@@ -197,6 +198,11 @@ def _dispatch_actions(opts: RunOptions) -> int:
             from .run_lyrics import run_lyrics
             lyrics_done = True
             exit_codes.append(run_lyrics(opts))
+
+      elif action_name == "align":
+         # Runs after any lyrics action, so freshly written .lrc files are re-timed too.
+         from .run_lyrics import run_align
+         exit_codes.append(run_align(opts))
 
    return max(exit_codes) if exit_codes else 0
 
@@ -257,6 +263,12 @@ def main(argv: list[str] | None = None) -> int:
    # Validate mutually exclusive refresh/upgrade (also checked in build_options)
    if opts.refresh_lyrics and opts.upgrade_lyrics:
       ap.error("Cannot combine --refresh-lyrics and --upgrade-lyrics; pick one")
+
+   for name, low in (("limit-cpu", 1), ("limit-gpu", 0)):
+      value = getattr(opts, name.replace("-", "_"))
+      if value is not None and not low <= value <= 100:
+         print(f"[X] --{name} must be a percentage from {low} to 100 (got {value})", file=sys.stderr)
+         return 2
 
    # Wire global state
    _wire_options(opts)

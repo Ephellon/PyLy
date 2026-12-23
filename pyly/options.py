@@ -86,6 +86,11 @@ FLAGS: tuple[Flag, ...] = (
    Flag("upgrade-lyrics", None, "action", group="lyrics",
         help="replace Whisper-made .lrc files wherever a source has synced lyrics. "
              "Never runs Whisper."),
+   Flag("align", None, "action", group="lyrics",
+        help="re-time existing .lrc files to the song: Whisper listens for the words and each "
+             "line moves to where it is sung. Text never changes; a .lrc whose words aren't "
+             "heard is reported as not matching the song and left alone. Keeps .lrc.bak unless "
+             "--skip-backup."),
    Flag("keep-both", "k", "switch", group="lyrics",
         help="save downloaded lyrics as <name>.fetched.lrc and still run Whisper for the .lrc. "
              "Turns on --make-lyrics."),
@@ -154,6 +159,15 @@ FLAGS: tuple[Flag, ...] = (
    Flag("whisper-python", None, "setting", group="settings", value="text", metavar="PYTHON",
         help="the Python that has Whisper installed. Default: $PYLY_WHISPER_PYTHON, then the "
              "Python running PyLy."),
+   Flag("limit-cpu", "C", "setting", group="settings", value="int", optional=True, const=50,
+        metavar="PERCENT",
+        help="let Whisper use at most this share of the CPU cores (bare flag: 50) and run it "
+             "at low priority, so the computer stays usable."),
+   Flag("limit-gpu", "G", "setting", group="settings", value="int", optional=True, const=50,
+        metavar="PERCENT",
+        help="let Whisper use at most this share of the graphics card's memory (bare flag: 50); "
+             "0 runs Whisper on the CPU only. Too little memory for the model makes Whisper fail "
+             "instead of slowing everything down; pick a smaller --model then."),
    Flag("color", None, "setting", group="settings", value=("auto", "on", "off"), default="auto",
         metavar="WHEN", help="colored output. Default: auto (on in a terminal)."),
    Flag("country-code", None, "setting", group="settings", value="text", metavar="XX",
@@ -179,7 +193,7 @@ FLAG_BY_NAME: dict[str, Flag] = {f.name: f for f in FLAGS}
 # action means make-lyrics.
 ACTION_ORDER = (
    "get-info", "fix-tags", "get-cover", "use-cover", "check-tags",
-   "make-lyrics", "get-lyrics", "refresh-lyrics", "upgrade-lyrics",
+   "make-lyrics", "get-lyrics", "refresh-lyrics", "upgrade-lyrics", "align",
 )
 DEFAULT_ACTION = "make-lyrics"
 DEFAULT_LYRIC_SOURCES = "musicbrainz"
@@ -205,6 +219,7 @@ class RunOptions:
    use_lyrics: str | None = None
    refresh_lyrics: bool = False
    upgrade_lyrics: bool = False
+   align: bool = False
    keep_both: bool = False
    trust_lyrics: bool = False
    drop_extras: bool = False
@@ -235,6 +250,8 @@ class RunOptions:
    model: str = "medium"
    device: str | None = None
    whisper_python: str | None = None
+   limit_cpu: int | None = None           # percent of CPU cores for Whisper
+   limit_gpu: int | None = None           # percent of GPU memory; 0 = CPU only
    color: str = "auto"
    country_code: str | None = None
 

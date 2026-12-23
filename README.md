@@ -170,6 +170,7 @@ A **flag** is a special option you add to a command, starting with `--` or `-`, 
 - `--get-lyrics` (`-g`): Download lyrics only, never run Whisper. Tracks with no synced lyrics are skipped. Used together with `--make-lyrics`, it chooses which sources are searched before Whisper runs.
 - `--refresh-lyrics` (`-y`): Download again from the address saved in each `.lrc` (`[PyLy:<url>]` header line) and save. Use `--preview` to only report what would change.
 - `--upgrade-lyrics`: Only tracks whose `.lrc` was made by Whisper (no `[PyLy:<url>]` line); replace it when a source has synced lyrics; never run Whisper.
+- `--align`: Re-time downloaded `.lrc` files to the song; the words stay as they are. See [Aligning lyrics to the song](#aligning-lyrics-to-the-song).
 
 ### Sources and how to choose them
 
@@ -478,6 +479,22 @@ You will see any Whisper-made `.lrc` files replaced by fetched versions where av
 
 `--upgrade-lyrics` picks only the Whisper-made `.lrc` files (no `[PyLy:<url>]` line), and `--replace` lets a fetched version replace them. Tracks with no synced lyrics from any source are skipped and keep their Whisper `.lrc`.
 
+### Aligning lyrics to the song
+
+Downloaded synced lyrics are often timed for a slightly different version of the song (a radio edit, a longer intro), so every line shows up early or late. `--align` listens to the song with Whisper, finds where each line's words are sung, and moves the line there. The words, the line breaks and the `[PyLy:<url>]` line never change.
+
+This command re-times the Queen album's downloaded lyrics:
+```
+pyly "R:\Local\Queen\A Night at the Opera" --align
+```
+You will see one line per song, e.g. `Aligned  11 Bohemian Rhapsody.mp3  (+2.4s typical, 3.1s max; 88% of words heard)`, and a summary at the end.
+
+- A song is left alone and reported as `NOT THIS SONG?` when Whisper hears fewer than 30% of the `.lrc`'s words. Those lyrics are probably for another song or version; fetch them again instead.
+- Songs already within about 0.4 s are reported `In time` and not rewritten.
+- Whisper-made `.lrc` files are skipped, because Whisper timed them already. Try `--upgrade-lyrics` for those.
+- The old file is kept as `<name>.lrc.bak` unless `--skip-backup`. `--preview` only reports.
+- Whisper does the listening, so `--align` takes about as long as making lyrics with Whisper. `--model small` is faster and is usually good enough for timing.
+
 ---
 
 ## Settings file and profiles
@@ -596,6 +613,7 @@ Flags are grouped by purpose. The **Letter** column shows the short form (if any
 | `--use-lyrics` | `-u` | use a local lyrics text file (or pattern) as the reference Whisper is matched against | (none) |
 | `--refresh-lyrics` | `-y` | download lyrics again from the address saved in each `.lrc` and save | `false` |
 | `--upgrade-lyrics` | (none) | replace Whisper-made `.lrc` files wherever a source has synced lyrics | `false` |
+| `--align` | (none) | re-time downloaded `.lrc` files to the song with Whisper; text never changes; lyrics whose words aren't heard are reported and left alone | `false` |
 | `--keep-both` | `-k` | save downloaded lyrics as `<name>.fetched.lrc` and still run Whisper for the `.lrc` | `false` |
 | `--trust-lyrics` | `-t` | treat the reference lyrics as correct when patching Whisper's text | `false` |
 | `--drop-extras` | `-x` | drop Whisper lines that match nothing in the reference lyrics | `false` |
@@ -635,6 +653,8 @@ Flags are grouped by purpose. The **Letter** column shows the short form (if any
 | `--model` | `-o` | Whisper model size: `tiny`, `base`, `small`, `medium` or `large` (bigger is slower but more accurate). | `medium` |
 | `--device` | `-d` | where Whisper runs: `cuda` (Nvidia graphics card) or `cpu`. Whisper decides when it's not set. | (none) |
 | `--whisper-python` | (none) | the Python that has Whisper installed. Default: the path in `PYLY_WHISPER_PYTHON`, then the Python running PyLy. | (none) |
+| `--limit-cpu` | `-C` | let Whisper use at most this percent of the CPU cores, at low priority, so the computer stays usable. Bare flag: 50. | (none) |
+| `--limit-gpu` | `-G` | let Whisper use at most this percent of the graphics card's memory; `0` runs Whisper on the CPU only. Bare flag: 50. If the model doesn't fit, Whisper fails; pick a smaller `--model`. | (none) |
 | `--color` | (none) | colored output: `auto` (on in a terminal), `on` or `off`. | `auto` |
 | `--country-code` | (none) | Two-letter country code (`US`, `GB`, `JP`). `--get-info` picks the edition released there first. | this computer's region (`US` if unknown) |
 

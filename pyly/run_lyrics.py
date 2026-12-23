@@ -150,6 +150,84 @@ def run_lyrics(opts: RunOptions) -> int:
    return 0 if fail_count == 0 else 1
 
 
+def run_align(opts: RunOptions) -> int:
+   """
+   --align: re-time each song's existing .lrc to the song (see pyly/align.py).
+
+   Only downloaded lyrics (with a [PyLy:<url>] line) are aligned: a Whisper-made
+   .lrc was timed by Whisper already, so listening again can't improve it, and
+   an instrumental marker has nothing to move. A .lrc whose words Whisper
+   mostly can't hear is reported as NOT THIS SONG and left alone.
+   Exit code: 0 fine, 1 when any file failed or didn't match its song, 2 no input.
+   """
+   from .align import align_lrc, format_lrc, parse_lrc
+   from .whisper_offline import whisper_words
+
+   audio_files = collect_audio_files([str(p) for p in opts.paths], opts.include_subfolders)
+   if not audio_files:
+      print("[!] No audio files found.", file=sys.stderr)
+      return 2
+
+   todo: list[Path] = []
+   whisper_made = no_lrc = 0
+   for audio in audio_files:
+      lrc = audio.with_suffix(".lrc")
+      if not lrc.exists():
+         no_lrc += 1
+      elif lyrics_fetch.read_pyly_url_from_lrc(lrc) is None:
+         whisper_made += 1
+      else:
+         todo.append(audio)
+
+   banner(f"PyLy --align — {len(todo)} file(s)")
+   if whisper_made:
+      print(info(f"{whisper_made} Whisper-made .lrc skipped (nothing to align against; try --upgrade-lyrics)"))
+
+   aligned = in_time = wrong = fail = 0
+   eta = RollingETA(total=len(todo), window=5)
+   live = LiveStatus(enabled=True)
+   for idx, audio in enumerate(todo, start=1):
+      done = aligned + in_time + wrong + fail
+      live.update(f"[{idx}/{len(todo)}] {audio.name}  (ETA ~ {eta.eta_string(done)})")
+      t0 = time.time()
+      lrc = audio.with_suffix(".lrc")
+      try:
+         headers, lines = parse_lrc(lrc.read_text(encoding="utf-8", errors="replace"))
+         words = whisper_words(audio, model=opts.model, language=opts.language, device=opts.device)
+         result = align_lrc(lines, words)
+         dt = time.time() - t0
+         eta.add(dt)
+         heard = f"{result.heard:.0%} of words heard"
+         if not result.matches_song:
+            wrong += 1
+            live.commit(warn(f"NOT THIS SONG? {audio.name}  ({heard}; left alone)  [{format_duration(dt)}]"))
+            continue
+         if not result.changed:
+            in_time += 1
+            live.commit(ok(f"In time  {audio.name}  ({heard})  [{format_duration(dt)}]"))
+            continue
+         shift = f"{result.moved_median_ms / 1000:+.1f}s typical, {result.moved_max_ms / 1000:.1f}s max"
+         if not opts.preview:
+            if not opts.skip_backup:
+               lrc.with_name(lrc.name + ".bak").write_bytes(lrc.read_bytes())
+            tagged = [h for h in headers if not h.startswith("[pyly_aligned:")]
+            tagged.append(f"[pyly_aligned:{result.heard:.2f}]")
+            lrc.write_text(format_lrc(tagged, result.lines), encoding="utf-8", newline="\n")
+         aligned += 1
+         verb = "Would align" if opts.preview else "Aligned"
+         live.commit(ok(f"{verb}  {audio.name}  ({shift}; {heard})  [{format_duration(dt)}]"))
+      except Exception as e:
+         dt = time.time() - t0
+         eta.add(dt)
+         fail += 1
+         live.commit(err(f"{audio.name}: {e}  [{format_duration(dt)}]"))
+
+   live.clear()
+   verb = "WOULD ALIGN" if opts.preview else "ALIGNED"
+   banner(f"{aligned} - {verb} / {in_time} - IN TIME / {wrong} - NOT THIS SONG / {fail} - FAIL")
+   return 0 if (wrong == 0 and fail == 0) else 1
+
+
 def _run_refresh_lyrics(opts: RunOptions) -> int:
    """
    Port of old _run_redownload: refresh lyrics from embedded URLs.

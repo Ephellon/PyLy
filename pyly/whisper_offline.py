@@ -101,6 +101,71 @@ def _whisper_python() -> str:
    return _whisper_python_override or os.environ.get(_WHISPER_PYTHON_ENV) or sys.executable
 
 
+# --limit-cpu / --limit-gpu: percentages, None = no limit.
+_limit_cpu: int | None = None
+_limit_gpu: int | None = None
+
+# Started with `python -c` instead of `python -m whisper` when GPU memory is
+# capped: the cap must be set inside the Whisper process before it loads the model.
+_GPU_CAP_LAUNCHER = (
+   "import sys, torch\n"
+   "if torch.cuda.is_available():\n"
+   "   torch.cuda.set_per_process_memory_fraction({fraction})\n"
+   "from whisper.transcribe import cli\n"
+   "sys.argv = ['whisper'] + sys.argv[1:]\n"
+   "cli()\n"
+)
+# Windows priority class for a capped run, so other programs win the CPU.
+_BELOW_NORMAL_PRIORITY = 0x00004000
+
+
+def set_whisper_limits(cpu_percent: int | None, gpu_percent: int | None) -> None:
+   """Remember --limit-cpu / --limit-gpu for every Whisper run that follows."""
+   global _limit_cpu, _limit_gpu
+   _limit_cpu, _limit_gpu = cpu_percent, gpu_percent
+
+
+def _whisper_command(args: list[str], device: str | None) -> list[str]:
+   """
+   The full Whisper command line for these arguments, with the limits applied:
+   a CPU thread count, CPU-only when the GPU share is 0, and a GPU memory cap.
+   """
+   python = _whisper_python()
+   if _limit_gpu is not None and 0 < _limit_gpu < 100:
+      cmd = [python, "-c", _GPU_CAP_LAUNCHER.format(fraction=_limit_gpu / 100)]
+   else:
+      cmd = [python, "-m", "whisper"]
+   cmd += args
+   if _limit_gpu == 0:
+      device = "cpu"
+   if device:
+      cmd += ["--device", str(device)]
+   if _limit_cpu is not None:
+      cmd += ["--threads", str(_cpu_threads(_limit_cpu))]
+   return cmd
+
+
+def _cpu_threads(percent: int) -> int:
+   """How many CPU threads a percentage of this computer's cores is (at least 1)."""
+   return max(1, round((os.cpu_count() or 1) * percent / 100))
+
+
+def _limited_env(env: dict[str, str]) -> dict[str, str]:
+   """Cap the math libraries' thread pools too; Whisper's --threads only covers torch."""
+   if _limit_cpu is not None:
+      env = dict(env)
+      threads = str(_cpu_threads(_limit_cpu))
+      for name in ("OMP_NUM_THREADS", "MKL_NUM_THREADS"):
+         env[name] = threads
+   return env
+
+
+def _priority_flags() -> int:
+   """Run Whisper below normal priority on Windows whenever a limit is set."""
+   limited = _limit_cpu is not None or _limit_gpu is not None
+   return _BELOW_NORMAL_PRIORITY if (limited and os.name == "nt") else 0
+
+
 def _check_whisper_importable(python: str) -> None:
    """
    Fail fast, once per run, when the interpreter can't import whisper —
@@ -147,8 +212,7 @@ def whisper_to_srt(
 
    out_srt = output_dir / (audio_path.stem + ".srt")
 
-   cmd: list[str] = [
-      _whisper_python(), "-m", "whisper",
+   args: list[str] = [
       str(audio_path),
       "--task", "transcribe",
       "--model", str(model),
@@ -158,12 +222,11 @@ def whisper_to_srt(
    ]
 
    if language:
-      cmd += ["--language", str(language)]
+      args += ["--language", str(language)]
 
-   if device:
-      cmd += ["--device", str(device)]
-
+   cmd = _whisper_command(args, device)
    env, ffmpeg_src = _env_with_bundled_ffmpeg()
+   env = _limited_env(env)
 
    _log_append(log_path, "CMD: " + " ".join(cmd))
    _log_append(log_path, "FFMPEG: " + ffmpeg_src)
@@ -187,6 +250,7 @@ def whisper_to_srt(
       errors="replace",
       env=env,
       cwd=str(output_dir),
+      creationflags=_priority_flags(),
    )
 
    stdout_text, stderr_text = proc.communicate()
@@ -213,6 +277,69 @@ def whisper_to_srt(
       raise RuntimeError(f"Whisper completed but expected SRT not found: {out_srt}")
 
    return out_srt
+
+
+def whisper_words(
+   audio_path: Path,
+   model: str = "small",
+   language: str | None = None,
+   device: str | None = None,
+   log_path: Path | None = None,
+) -> list[tuple[str, float]]:
+   """
+   Run Whisper with word timestamps and return [(word, start seconds), ...]
+   in song order. Used by --align. Whisper's JSON goes to a temporary folder,
+   so nothing is left next to the song.
+   """
+   import json
+   import tempfile
+
+   audio_path = Path(audio_path)
+   if not audio_path.exists():
+      raise FileNotFoundError(str(audio_path))
+   _check_whisper_importable(_whisper_python())
+
+   with tempfile.TemporaryDirectory(prefix="pyly-align-") as tmp:
+      out_dir = Path(tmp)
+      args: list[str] = [
+         str(audio_path),
+         "--task", "transcribe",
+         "--model", str(model),
+         "--output_format", "json",
+         "--word_timestamps", "True",
+         "--output_dir", str(out_dir),
+         "--verbose", "False",
+      ]
+      if language:
+         args += ["--language", str(language)]
+      cmd = _whisper_command(args, device)
+
+      env, ffmpeg_src = _env_with_bundled_ffmpeg()
+      if ffmpeg_src == "missing":
+         raise RuntimeError("ffmpeg not found on PATH and bundled ./ff/ffmpeg.exe not found.")
+      env = _limited_env(env)
+      env.setdefault("TQDM_DISABLE", "1")
+      _log_append(log_path, "CMD: " + " ".join(cmd))
+
+      proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
+                            errors="replace", env=env, cwd=str(out_dir),
+                            creationflags=_priority_flags())
+      if proc.returncode != 0:
+         tail = [ln for ln in (proc.stderr or "").splitlines() if not _is_progress_spam(ln)][-3:]
+         raise RuntimeError(f"Whisper exited with code {proc.returncode}: {' | '.join(tail)}")
+
+      out_json = out_dir / (audio_path.stem + ".json")
+      if not out_json.exists():
+         raise RuntimeError(f"Whisper completed but expected JSON not found: {out_json.name}")
+      data = json.loads(out_json.read_text(encoding="utf-8"))
+
+   words: list[tuple[str, float]] = []
+   for seg in data.get("segments") or []:
+      for w in seg.get("words") or []:
+         text = str(w.get("word", "")).strip()
+         if text and w.get("start") is not None:
+            words.append((text, float(w["start"])))
+   return words
 
 
 def transcribe_to_srt(

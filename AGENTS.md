@@ -22,7 +22,8 @@ Offline-first Python CLI for a music library. Writes `.lrc` lyrics (downloaded s
 | `pyly/template_tokens.py` | Path/layout guessing (`Artist/Album/Track` default). |
 | `pyly/acoustid.py` | `--fingerprints`: `fpcalc` fingerprint, AcoustID lookup (POST, key in body, 3 req/s), per-file cache, sound flags. |
 | `pyly/inputs.py` | Collect audio / `.lrc` files from paths. |
-| `pyly/whisper_offline.py` | Whisper subprocess; `--whisper-python` selects interpreter. |
+| `pyly/whisper_offline.py` | Whisper subprocess (`.srt`, or word timings for `--align`); `--whisper-python` selects interpreter; `--limit-cpu`/`--limit-gpu`. |
+| `pyly/align.py` | `--align`: parse/format `.lrc`, word matching, re-timing. |
 | `tests/` | stdlib `unittest` suite. |
 | `pyly.bat`, `pyly.sh` | Launchers; put repo first on `PYTHONPATH`. |
 | `ff/` | Bundled ffmpeg/ffprobe. |
@@ -64,6 +65,7 @@ python -m unittest discover -s tests -t .
   - `--use-lyrics FILE` (-u), `--keep-both` (-k), `--trust-lyrics` (-t), `--drop-extras` (-x): each turns on `--make-lyrics`.
   - `--refresh-lyrics` (-y): re-download from `[PyLy:<url>]` header; saves unless `--preview`.
   - `--upgrade-lyrics`: Whisper-made `.lrc` only; replace when synced found; never Whisper.
+  - `--align` (no letter; runs after other lyrics actions): downloaded `.lrc` only (has `[PyLy:<url>]`). `whisper_words` (word timestamps, JSON in temp dir) -> `align.align_lrc`: weighted LCS of words, 2nd pass banded ±20 s around the 1st-pass median shift (repeated choruses), anchors kept in order + steady vs neighbours (±2.5 s), unanchored lines interpolated by old spacing, nothing past last heard word. <30% words heard -> NOT THIS SONG, untouched, exit 1. Moves <0.4 s -> In time. Writes `[pyly_aligned:<heard>]`, `.lrc.bak` unless `--skip-backup`; text never changes.
   - Whisper hears no words -> marker `.lrc` (`[00:00.00] (Instrumental)` + `[pyly_no_vocals:true]`), status OK, so nightly runs don't redo it.
   - Titles: ` - feat. X` / `(feat. X)` stripped before searching (`strip_featuring`).
   - `--get-info`: MBID 404 -> "stale MusicBrainz id" error + `search_mb_release` best match (artist id from album.nfo/artist.nfo, else name; album; track count; never fewer tracks, prefers official) printed, never written; no match -> search link. Still FAIL.
@@ -76,7 +78,7 @@ python -m unittest discover -s tests -t .
   - `--use-cover` (-s): folder image only. `--get-cover [SOURCE[=KEY]]` (-v): download (default `musicbrainz`), fall back to folder image.
   - Embedded art skipped unless `--replace`. Audio writes keep `.bak` unless `--skip-backup` (-b).
 - Run control: `--include-subfolders` (-i), `--replace` (-r), `--preview` (-p), `--clean-up` (-n), `--write-log` (-w), `--skip-header`, `--fingerprints`, `--list-sources`.
-- Settings: `--profile`, `--language` (-l), `--layout` (-a), `--model` (-o, default `medium`), `--device` (-d), `--whisper-python`, `--color`, `--country-code`. Tuning (no letters): `--match-score`, `--match-window`, `--merge-limit`, `--rescue-score`, `--skip-rescue`.
+- Settings: `--profile`, `--language` (-l), `--layout` (-a), `--model` (-o, default `medium`), `--device` (-d), `--whisper-python`, `--limit-cpu [PCT]` (-C, bare 50: `--threads`, OMP/MKL threads, below-normal priority), `--limit-gpu [PCT]` (-G, bare 50: `torch.cuda.set_per_process_memory_fraction` via `python -c` launcher; 0 = `--device cpu`), `--color`, `--country-code`. Tuning (no letters): `--match-score`, `--match-window`, `--merge-limit`, `--rescue-score`, `--skip-rescue`.
 - Settings file: priority CLI > `[profile]` > `[defaults]` > built-in. Keys = flag names (`get-lyrics = musicbrainz,musixmatch`). Switches: yes/no/true/false/on/off/1/0. Value-or-switch: `yes` = default value, `no` = off. Key lookup: `[keys]` entry > `PYLY_<SOURCE>_KEY` > `~/.pyly/<source>-key`.
 
 ## Git
